@@ -28,7 +28,7 @@ public final class CorpseMenu extends AbstractContainerMenu {
       for (int row = 0; row < CORPSE_ROWS; row++) {
          for (int col = 0; col < COLS; col++) {
             int slotIndex = col + row * COLS;
-            addSlot(new Slot(corpseContainer, slotIndex, 8 + col * 18, 18 + row * 18) {
+            addSlot(new Slot(corpseContainer, slotIndex, 8 + col * 18, 18 + row * 18, Slot.Section.CONTAINER) {
                @Override
                public boolean mayPlace(ItemStack stack) {
                   return false;
@@ -40,12 +40,12 @@ public final class CorpseMenu extends AbstractContainerMenu {
       int i = (CORPSE_ROWS - 4) * 18;
       for (int row = 0; row < 3; row++) {
          for (int col = 0; col < COLS; col++) {
-            addSlot(new Slot(playerInv, col + row * 9 + 9, 8 + col * 18, 103 + i + row * 18));
+            addSlot(new Slot(playerInv, col + row * 9 + 9, 8 + col * 18, 103 + i + row * 18, Slot.Section.INVENTORY));
          }
       }
 
       for (int col = 0; col < COLS; col++) {
-         addSlot(new Slot(playerInv, col, 8 + col * 18, 161 + i));
+         addSlot(new Slot(playerInv, col, 8 + col * 18, 161 + i, Slot.Section.HOTBAR));
       }
    }
 

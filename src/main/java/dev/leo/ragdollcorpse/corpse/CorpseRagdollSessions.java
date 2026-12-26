@@ -1,14 +1,13 @@
 package dev.leo.ragdollcorpse.corpse;
 
 import dev.leo.sableplayerragdoll.api.PlayerlessRagdollSession;
-import dev.leo.sableplayerragdoll.physics.RagdollDeferredSync;
+import dev.leo.sableplayerragdoll.physics.RagdollCleanup;
 import dev.leo.sableplayerragdoll.physics.RagdollExpireHelper;
 import dev.leo.sableplayerragdoll.physics.RagdollRegistry;
 import dev.ryanhcode.sable.Sable;
 import dev.ryanhcode.sable.api.sublevel.SubLevelContainer;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.SubLevel;
-import dev.ryanhcode.sable.sublevel.system.SubLevelPhysicsSystem;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -82,13 +81,10 @@ public final class CorpseRagdollSessions {
 
    private static boolean releaseStoredRagdoll(ServerLevel level, UUID headId, List<UUID> partIds) {
       SubLevel subLevel = SubLevelContainer.getContainer(level).getSubLevel(headId);
-      SubLevelPhysicsSystem physicsSystem = SubLevelPhysicsSystem.get(level);
-      if (physicsSystem == null) return false;
-
       boolean attemptedRemoval = false;
       if (subLevel instanceof ServerSubLevel serverSubLevel && !serverSubLevel.isRemoved()) {
          RagdollRegistry.tryRestoreOnLoad(level, serverSubLevel);
-         RagdollExpireHelper.expire(physicsSystem, level, serverSubLevel, "corpse looted after reload");
+         RagdollExpireHelper.expire(level, serverSubLevel, "corpse looted after reload");
          attemptedRemoval = true;
       }
 
@@ -97,7 +93,7 @@ public final class CorpseRagdollSessions {
          if (partId.equals(headId)) continue;
          SubLevel partSubLevel = container.getSubLevel(partId);
          if (partSubLevel instanceof ServerSubLevel serverPart && !serverPart.isRemoved()) {
-            RagdollDeferredSync.queueRemoval(partId, level);
+            RagdollCleanup.removeLimb(level, partId);
             attemptedRemoval = true;
          }
       }

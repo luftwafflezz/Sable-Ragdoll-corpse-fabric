@@ -32,7 +32,7 @@ public final class CorpseCompassTracker {
    public static void onPlayerLogin(PlayerEvent.PlayerLoggedInEvent event) {
       if (event.getEntity() instanceof ServerPlayer player) {
          LAST_SENT.remove(player.getUUID());
-         syncAll(player.getServer());
+         syncAll(player.level().getServer());
       }
    }
 

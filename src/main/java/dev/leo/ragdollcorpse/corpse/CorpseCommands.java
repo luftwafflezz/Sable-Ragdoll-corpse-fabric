@@ -1,6 +1,6 @@
 package dev.leo.ragdollcorpse.corpse;
 
-import com.mojang.brigadier.arguments.StringArgumentType;
+import net.minecraft.commands.arguments.StringArgument;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import java.util.ArrayList;
@@ -8,12 +8,14 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 import net.minecraft.commands.CommandSourceStack;
+import net.minecraft.commands.CommandPermissionLevels;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Prediction;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.event.RegisterCommandsEvent;
 
@@ -27,7 +29,7 @@ public final class CorpseCommands {
 
    private static LiteralArgumentBuilder<CommandSourceStack> root() {
       return Commands.literal("ragdollcorpse")
-         .requires(source -> source.hasPermission(2))
+         .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
          .then(Commands.literal("list")
             .executes(CorpseCommands::list))
          .then(Commands.literal("clean")
@@ -35,7 +37,7 @@ public final class CorpseCommands {
          .then(Commands.literal("recover-missing")
             .executes(CorpseCommands::recoverMissing))
          .then(Commands.literal("recover")
-            .then(Commands.argument("corpse", StringArgumentType.word())
+            .then(Commands.argument("corpse", StringArgument.word())
                .executes(CorpseCommands::recover)));
    }
 
@@ -98,7 +100,7 @@ public final class CorpseCommands {
    }
 
    private static int recover(CommandContext<CommandSourceStack> context) {
-      UUID headId = resolveCorpseId(context.getSource(), StringArgumentType.getString(context, "corpse"));
+      UUID headId = resolveCorpseId(context.getSource(), StringArgument.getString(context, "corpse"));
       if (headId == null) return 0;
 
       ServerPlayer player;
@@ -158,7 +160,7 @@ public final class CorpseCommands {
          ItemStack copy = stack.copy();
          player.getInventory().add(copy);
          if (!copy.isEmpty()) {
-            player.drop(copy, false);
+            player.drop(copy, false, Prediction.SERVER_ONLY);
          }
          stacks++;
       }
@@ -168,7 +170,7 @@ public final class CorpseCommands {
    private static List<IndexedCorpse> listIndexedCorpses(MinecraftServer server) {
       List<IndexedCorpse> corpses = new ArrayList<>();
       for (ServerLevel level : server.getAllLevels()) {
-         String dimension = level.dimension().location().toString();
+         String dimension = level.dimension().identifier().toString();
          for (CorpseSavedData.CorpseInfo corpse : CorpseSavedData.get(level).listCorpses(level)) {
             corpses.add(new IndexedCorpse(level, dimension, corpse));
          }

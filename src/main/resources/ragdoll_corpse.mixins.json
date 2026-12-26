@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "dev.leo.ragdollcorpse.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "CompassAngleStateMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

@@ -1,5 +1,6 @@
 package dev.leo.ragdollcorpse.corpse;
 
+import dev.leo.ragdollcorpse.RagdollCorpse;
 import dev.leo.ragdollcorpse.RagdollCorpseConfig;
 import dev.leo.sableplayerragdoll.api.RagdollAPI;
 import dev.leo.sableplayerragdoll.api.RagdollEquipmentSnapshot;
@@ -15,25 +16,32 @@ import java.util.LinkedHashMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
+import net.minecraft.core.UUIDUtil;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.nbt.Tag;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.Containers;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.saveddata.SavedData;
+import net.minecraft.world.level.saveddata.SavedDataType;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 public final class CorpseSavedData extends SavedData {
    public static final int SLOTS = 54;
-   private static final String FILE_ID = "ragdoll_corpse";
-   private static final Factory<CorpseSavedData> FACTORY = new Factory<>(CorpseSavedData::new, CorpseSavedData::load);
+   private static final SavedDataType<CorpseSavedData> TYPE = new SavedDataType<>(
+      Identifier.fromNamespaceAndPath(RagdollCorpse.MOD_ID, "corpses"), CorpseSavedData::new,
+      CompoundTag.CODEC.xmap(CorpseSavedData::new, CorpseSavedData::save)
+   );
 
    private final Map<UUID, SimpleContainer> containers = new HashMap<>();
    private final Map<UUID, RestoreTarget[]> restoreTargets = new HashMap<>();
@@ -44,63 +52,77 @@ public final class CorpseSavedData extends SavedData {
    private final Map<UUID, Long> releaseAtTicks = new HashMap<>();
    private final Map<UUID, UUID> ownerIds = new HashMap<>();
    private final Map<UUID, BlockPos> lastKnownPos = new HashMap<>();
+   // Items need the registries of a level, so loaded data is kept as is until a level asks for it
+   @Nullable
+   private CompoundTag unread;
    @Nullable
    private ServerLevel levelRef;
 
-   public static CorpseSavedData get(ServerLevel level) {
-      CorpseSavedData data = level.getDataStorage().computeIfAbsent(FACTORY, FILE_ID);
-      data.levelRef = level;
-      return data;
+   private CorpseSavedData() {
    }
 
-   public static CorpseSavedData load(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
-      CorpseSavedData data = new CorpseSavedData();
-      ListTag corpseList = tag.getList("Corpses", Tag.TAG_COMPOUND);
-      for (int i = 0; i < corpseList.size(); i++) {
-         CompoundTag corpseTag = corpseList.getCompound(i);
-         if (!corpseTag.hasUUID("HeadId")) continue;
-         UUID headId = corpseTag.getUUID("HeadId");
-         if (corpseTag.contains("OwnerName")) {
-            data.ownerNames.put(headId, corpseTag.getString("OwnerName"));
-         }
-         if (corpseTag.contains("EquipmentSnapshot", Tag.TAG_COMPOUND)) {
-            data.equipmentSnapshots.put(headId, loadSnapshot(corpseTag.getCompound("EquipmentSnapshot"), registries));
-         }
-         data.createdAtTicks.put(headId, corpseTag.getLong("CreatedAtTick"));
-         data.ragdollPartIds.put(headId, loadPartIds(corpseTag, headId));
-         if (corpseTag.contains("ReleaseAtTick")) {
-            data.releaseAtTicks.put(headId, corpseTag.getLong("ReleaseAtTick"));
-         }
-         if (corpseTag.hasUUID("OwnerId")) {
-            data.ownerIds.put(headId, corpseTag.getUUID("OwnerId"));
-         }
-         if (corpseTag.contains("PosX")) {
-            data.lastKnownPos.put(headId, new BlockPos(corpseTag.getInt("PosX"), corpseTag.getInt("PosY"), corpseTag.getInt("PosZ")));
-         }
-         SimpleContainer container = new SimpleContainer(SLOTS);
-         RestoreTarget[] targets = emptyRestoreTargets();
-         ListTag itemList = corpseTag.getList("Items", Tag.TAG_COMPOUND);
-         for (int j = 0; j < itemList.size(); j++) {
-            CompoundTag itemTag = itemList.getCompound(j);
-            int slot = itemTag.getInt("Slot");
-            if (slot >= 0 && slot < SLOTS && itemTag.contains("Item")) {
-               ItemStack.parse(registries, itemTag.get("Item")).ifPresent(stack -> container.setItem(slot, stack));
-               targets[slot] = loadRestoreTarget(itemTag);
-            }
-         }
-         data.attachListeners(container, headId);
-         data.containers.put(headId, container);
-         data.restoreTargets.put(headId, targets);
+   private CorpseSavedData(CompoundTag tag) {
+      this.unread = tag;
+   }
+
+   public static CorpseSavedData get(ServerLevel level) {
+      CorpseSavedData data = level.getDataStorage().computeIfAbsent(TYPE);
+      data.levelRef = level;
+      if (data.unread != null) {
+         CompoundTag tag = data.unread;
+         data.unread = null;
+         data.read(tag, level.registryAccess());
       }
       return data;
    }
 
-   @Override
-   public CompoundTag save(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
+   private void read(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
+      ListTag corpseList = tag.getListOrEmpty("Corpses");
+      for (int i = 0; i < corpseList.size(); i++) {
+         CompoundTag corpseTag = corpseList.getCompoundOrEmpty(i);
+         if (corpseTag.read("HeadId", UUIDUtil.CODEC).isEmpty()) continue;
+         UUID headId = corpseTag.read("HeadId", UUIDUtil.CODEC).orElseThrow();
+         if (corpseTag.contains("OwnerName")) {
+            ownerNames.put(headId, corpseTag.getStringOr("OwnerName", ""));
+         }
+         if (corpseTag.contains("EquipmentSnapshot")) {
+            equipmentSnapshots.put(headId, loadSnapshot(corpseTag.getCompoundOrEmpty("EquipmentSnapshot"), registries));
+         }
+         createdAtTicks.put(headId, corpseTag.getLongOr("CreatedAtTick", 0L));
+         ragdollPartIds.put(headId, loadPartIds(corpseTag, headId));
+         if (corpseTag.contains("ReleaseAtTick")) {
+            releaseAtTicks.put(headId, corpseTag.getLongOr("ReleaseAtTick", 0L));
+         }
+         if (corpseTag.read("OwnerId", UUIDUtil.CODEC).isPresent()) {
+            ownerIds.put(headId, corpseTag.read("OwnerId", UUIDUtil.CODEC).orElseThrow());
+         }
+         if (corpseTag.contains("PosX")) {
+            lastKnownPos.put(headId, new BlockPos(corpseTag.getIntOr("PosX", 0), corpseTag.getIntOr("PosY", 0), corpseTag.getIntOr("PosZ", 0)));
+         }
+         SimpleContainer container = new CorpseContainer(headId);
+         RestoreTarget[] targets = emptyRestoreTargets();
+         ListTag itemList = corpseTag.getListOrEmpty("Items");
+         for (int j = 0; j < itemList.size(); j++) {
+            CompoundTag itemTag = itemList.getCompoundOrEmpty(j);
+            int slot = itemTag.getIntOr("Slot", 0);
+            if (slot >= 0 && slot < SLOTS && itemTag.contains("Item")) {
+               parseItem(registries, itemTag.get("Item")).ifPresent(stack -> container.setItem(slot, stack));
+               targets[slot] = loadRestoreTarget(itemTag);
+            }
+         }
+         containers.put(headId, container);
+         restoreTargets.put(headId, targets);
+      }
+   }
+
+   private CompoundTag save() {
+      CompoundTag tag = new CompoundTag();
+      if (levelRef == null) return unread == null ? tag : unread;
+      net.minecraft.core.HolderLookup.Provider registries = levelRef.registryAccess();
       ListTag corpseList = new ListTag();
       containers.forEach((headId, container) -> {
          CompoundTag corpseTag = new CompoundTag();
-         corpseTag.putUUID("HeadId", headId);
+         corpseTag.store("HeadId", UUIDUtil.CODEC, headId);
          String ownerName = ownerNames.get(headId);
          if (ownerName != null) corpseTag.putString("OwnerName", ownerName);
          RagdollEquipmentSnapshot snapshot = equipmentSnapshots.get(headId);
@@ -109,7 +131,7 @@ public final class CorpseSavedData extends SavedData {
          Long releaseAt = releaseAtTicks.get(headId);
          if (releaseAt != null) corpseTag.putLong("ReleaseAtTick", releaseAt);
          UUID owner = ownerIds.get(headId);
-         if (owner != null) corpseTag.putUUID("OwnerId", owner);
+         if (owner != null) corpseTag.store("OwnerId", UUIDUtil.CODEC, owner);
          BlockPos pos = lastKnownPos.get(headId);
          if (pos != null) {
             corpseTag.putInt("PosX", pos.getX());
@@ -124,7 +146,7 @@ public final class CorpseSavedData extends SavedData {
                CompoundTag itemTag = new CompoundTag();
                itemTag.putInt("Slot", slot);
                saveRestoreTarget(itemTag, getRestoreTarget(headId, slot));
-               itemTag.put("Item", stack.save(registries));
+               itemTag.put("Item", saveItem(registries, stack));
                itemList.add(itemTag);
             }
          }
@@ -136,13 +158,12 @@ public final class CorpseSavedData extends SavedData {
    }
 
    public void store(UUID headId, List<ItemStack> items, List<RestoreTarget> itemRestoreTargets, String ownerName, UUID ownerId, BlockPos deathPos, RagdollEquipmentSnapshot snapshot) {
-      SimpleContainer container = new SimpleContainer(SLOTS);
+      SimpleContainer container = new CorpseContainer(headId);
       RestoreTarget[] targets = emptyRestoreTargets();
       for (int i = 0; i < Math.min(items.size(), SLOTS); i++) {
          container.setItem(i, items.get(i).copy());
          if (i < itemRestoreTargets.size()) targets[i] = itemRestoreTargets.get(i);
       }
-      attachListeners(container, headId);
       containers.put(headId, container);
       restoreTargets.put(headId, targets);
       ownerNames.put(headId, ownerName);
@@ -150,7 +171,7 @@ public final class CorpseSavedData extends SavedData {
       lastKnownPos.put(headId, deathPos);
       equipmentSnapshots.put(headId, snapshot == null ? RagdollEquipmentSnapshot.empty() : snapshot);
       createdAtTicks.put(headId, levelRef == null ? 0L : levelRef.getGameTime());
-      ragdollPartIds.put(headId, List.copyOf(RagdollAssemblyHelper.linkedParts(headId)));
+      ragdollPartIds.put(headId, levelRef == null ? List.of(headId) : RagdollAssemblyHelper.linkedParts(levelRef, headId));
       syncVisualsToAvailableItems(headId, container);
       setDirty();
    }
@@ -355,7 +376,7 @@ public final class CorpseSavedData extends SavedData {
       }
 
       BlockPos knownPos = lastKnownPos.get(headId);
-      return Vec3.atCenterOf(knownPos == null ? level.getSharedSpawnPos() : knownPos);
+      return Vec3.atCenterOf(knownPos == null ? level.getRespawnData().pos() : knownPos);
    }
 
    private void purge(UUID headId) {
@@ -371,11 +392,22 @@ public final class CorpseSavedData extends SavedData {
       setDirty();
    }
 
-   private void attachListeners(SimpleContainer container, UUID headId) {
-      container.addListener(c -> {
+   /** Keeps the saved data and the visible equipment of the corpse in step with its items. */
+   private final class CorpseContainer extends SimpleContainer {
+      private final UUID headId;
+
+      private CorpseContainer(UUID headId) {
+         super(SLOTS);
+         this.headId = headId;
+      }
+
+      @Override
+      public void setChanged() {
+         super.setChanged();
+         if (containers.get(headId) != this) return;
          setDirty();
-         syncVisualsToAvailableItems(headId, c);
-      });
+         syncVisualsToAvailableItems(headId, this);
+      }
    }
 
    private void syncVisualsToAvailableItems(UUID headId, net.minecraft.world.Container container) {
@@ -428,15 +460,15 @@ public final class CorpseSavedData extends SavedData {
 
    private static RestoreTarget loadRestoreTarget(CompoundTag itemTag) {
       if (itemTag.contains("RestoreKind")) {
-         RestoreKind kind = RestoreKind.bySerializedName(itemTag.getString("RestoreKind"));
+         RestoreKind kind = RestoreKind.bySerializedName(itemTag.getStringOr("RestoreKind", ""));
          if (kind == RestoreKind.PLAYER_INVENTORY) {
-            return RestoreTarget.playerInventory(itemTag.getInt("RestoreIndex"));
+            return RestoreTarget.playerInventory(itemTag.getIntOr("RestoreIndex", 0));
          }
          if ((kind == RestoreKind.CURIOS || kind == RestoreKind.ACCESSORIES) && itemTag.contains("RestoreSlotId")) {
-            return new RestoreTarget(kind, itemTag.getString("RestoreSlotId"), itemTag.getInt("RestoreIndex"), itemTag.getBoolean("RestoreCosmetic"));
+            return new RestoreTarget(kind, itemTag.getStringOr("RestoreSlotId", ""), itemTag.getIntOr("RestoreIndex", 0), itemTag.getBooleanOr("RestoreCosmetic", false));
          }
       }
-      if (itemTag.contains("OriginalSlot")) return RestoreTarget.playerInventory(itemTag.getInt("OriginalSlot"));
+      if (itemTag.contains("OriginalSlot")) return RestoreTarget.playerInventory(itemTag.getIntOr("OriginalSlot", 0));
       return RestoreTarget.none();
    }
 
@@ -484,24 +516,33 @@ public final class CorpseSavedData extends SavedData {
       }
    }
 
+   private static Tag saveItem(net.minecraft.core.HolderLookup.Provider registries, ItemStack stack) {
+      return ItemStack.CODEC.encodeStart(registries.createSerializationContext(NbtOps.INSTANCE), stack).getOrThrow();
+   }
+
+   private static Optional<ItemStack> parseItem(net.minecraft.core.HolderLookup.Provider registries, Tag tag) {
+      return ItemStack.CODEC.parse(registries.createSerializationContext(NbtOps.INSTANCE), tag)
+         .resultOrPartial(error -> RagdollCorpse.LOGGER.error("Could not load an item of a corpse: {}", error));
+   }
+
    private static void savePartIds(CompoundTag corpseTag, List<UUID> partIds) {
       ListTag list = new ListTag();
       for (UUID partId : partIds) {
          CompoundTag partTag = new CompoundTag();
-         partTag.putUUID("Id", partId);
+         partTag.store("Id", UUIDUtil.CODEC, partId);
          list.add(partTag);
       }
       corpseTag.put("PartIds", list);
    }
 
    private static List<UUID> loadPartIds(CompoundTag corpseTag, UUID headId) {
-      if (!corpseTag.contains("PartIds", Tag.TAG_LIST)) return List.of(headId);
+      if (!corpseTag.contains("PartIds")) return List.of(headId);
 
-      ListTag list = corpseTag.getList("PartIds", Tag.TAG_COMPOUND);
+      ListTag list = corpseTag.getListOrEmpty("PartIds");
       List<UUID> partIds = new ArrayList<>(list.size());
       for (int i = 0; i < list.size(); i++) {
-         CompoundTag partTag = list.getCompound(i);
-         if (partTag.hasUUID("Id")) partIds.add(partTag.getUUID("Id"));
+         CompoundTag partTag = list.getCompoundOrEmpty(i);
+         if (partTag.read("Id", UUIDUtil.CODEC).isPresent()) partIds.add(partTag.read("Id", UUIDUtil.CODEC).orElseThrow());
       }
       return partIds.isEmpty() ? List.of(headId) : List.copyOf(partIds);
    }
@@ -514,7 +555,7 @@ public final class CorpseSavedData extends SavedData {
          if (!stack.isEmpty()) {
             CompoundTag itemTag = new CompoundTag();
             itemTag.putString("Slot", slot.getName());
-            itemTag.put("Item", stack.save(registries));
+            itemTag.put("Item", saveItem(registries, stack));
             vanilla.add(itemTag);
          }
       });
@@ -530,21 +571,21 @@ public final class CorpseSavedData extends SavedData {
 
    private static RagdollEquipmentSnapshot loadSnapshot(CompoundTag tag, net.minecraft.core.HolderLookup.Provider registries) {
       EnumMap<EquipmentSlot, ItemStack> vanilla = new EnumMap<>(EquipmentSlot.class);
-      ListTag vanillaList = tag.getList("Vanilla", Tag.TAG_COMPOUND);
+      ListTag vanillaList = tag.getListOrEmpty("Vanilla");
       for (int i = 0; i < vanillaList.size(); i++) {
-         CompoundTag itemTag = vanillaList.getCompound(i);
-         EquipmentSlot slot = EquipmentSlot.byName(itemTag.getString("Slot"));
+         CompoundTag itemTag = vanillaList.getCompoundOrEmpty(i);
+         EquipmentSlot slot = EquipmentSlot.CODEC.byName(itemTag.getStringOr("Slot", ""));
          if (slot != null && itemTag.contains("Item")) {
-            ItemStack.parse(registries, itemTag.get("Item")).ifPresent(stack -> vanilla.put(slot, stack));
+            parseItem(registries, itemTag.get("Item")).ifPresent(stack -> vanilla.put(slot, stack));
          }
       }
 
-      Map<String, List<ItemStack>> curios = loadSlotMap(tag.getList("Curios", Tag.TAG_COMPOUND), registries);
-      Map<String, List<ItemStack>> curioCosmetics = loadSlotMap(tag.getList("CuriosCosmetics", Tag.TAG_COMPOUND), registries);
-      Map<String, List<Boolean>> curioRenderOptions = loadBooleanSlotMap(tag.getList("CuriosRenderOptions", Tag.TAG_COMPOUND));
-      Map<String, List<ItemStack>> accessories = loadSlotMap(tag.getList("Accessories", Tag.TAG_COMPOUND), registries);
-      Map<String, List<ItemStack>> accessoryCosmetics = loadSlotMap(tag.getList("AccessoriesCosmetics", Tag.TAG_COMPOUND), registries);
-      Map<String, List<Boolean>> accessoryRenderOptions = loadBooleanSlotMap(tag.getList("AccessoriesRenderOptions", Tag.TAG_COMPOUND));
+      Map<String, List<ItemStack>> curios = loadSlotMap(tag.getListOrEmpty("Curios"), registries);
+      Map<String, List<ItemStack>> curioCosmetics = loadSlotMap(tag.getListOrEmpty("CuriosCosmetics"), registries);
+      Map<String, List<Boolean>> curioRenderOptions = loadBooleanSlotMap(tag.getListOrEmpty("CuriosRenderOptions"));
+      Map<String, List<ItemStack>> accessories = loadSlotMap(tag.getListOrEmpty("Accessories"), registries);
+      Map<String, List<ItemStack>> accessoryCosmetics = loadSlotMap(tag.getListOrEmpty("AccessoriesCosmetics"), registries);
+      Map<String, List<Boolean>> accessoryRenderOptions = loadBooleanSlotMap(tag.getListOrEmpty("AccessoriesRenderOptions"));
       return new RagdollEquipmentSnapshot(vanilla, curios, curioCosmetics, curioRenderOptions, accessories, accessoryCosmetics, accessoryRenderOptions);
    }
 
@@ -556,7 +597,7 @@ public final class CorpseSavedData extends SavedData {
          ListTag stackList = new ListTag();
          for (ItemStack stack : stacks) {
             CompoundTag stackTag = new CompoundTag();
-            if (!stack.isEmpty()) stackTag.put("Item", stack.save(registries));
+            if (!stack.isEmpty()) stackTag.put("Item", saveItem(registries, stack));
             stackList.add(stackTag);
          }
          slotTag.put("Stacks", stackList);
@@ -568,14 +609,14 @@ public final class CorpseSavedData extends SavedData {
    private static Map<String, List<ItemStack>> loadSlotMap(ListTag list, net.minecraft.core.HolderLookup.Provider registries) {
       Map<String, List<ItemStack>> slotMap = new LinkedHashMap<>();
       for (int i = 0; i < list.size(); i++) {
-         CompoundTag slotTag = list.getCompound(i);
-         String slotId = slotTag.getString("SlotId");
-         ListTag stackList = slotTag.getList("Stacks", Tag.TAG_COMPOUND);
+         CompoundTag slotTag = list.getCompoundOrEmpty(i);
+         String slotId = slotTag.getStringOr("SlotId", "");
+         ListTag stackList = slotTag.getListOrEmpty("Stacks");
          List<ItemStack> stacks = new ArrayList<>(stackList.size());
          for (int j = 0; j < stackList.size(); j++) {
-            CompoundTag stackTag = stackList.getCompound(j);
+            CompoundTag stackTag = stackList.getCompoundOrEmpty(j);
             Tag itemTag = stackTag.get("Item");
-            stacks.add(itemTag == null ? ItemStack.EMPTY : ItemStack.parse(registries, itemTag).orElse(ItemStack.EMPTY));
+            stacks.add(itemTag == null ? ItemStack.EMPTY : parseItem(registries, itemTag).orElse(ItemStack.EMPTY));
          }
          if (!slotId.isBlank()) slotMap.put(slotId, stacks);
       }
@@ -602,12 +643,12 @@ public final class CorpseSavedData extends SavedData {
    private static Map<String, List<Boolean>> loadBooleanSlotMap(ListTag list) {
       Map<String, List<Boolean>> slotMap = new LinkedHashMap<>();
       for (int i = 0; i < list.size(); i++) {
-         CompoundTag slotTag = list.getCompound(i);
-         String slotId = slotTag.getString("SlotId");
-         ListTag optionList = slotTag.getList("Options", Tag.TAG_COMPOUND);
+         CompoundTag slotTag = list.getCompoundOrEmpty(i);
+         String slotId = slotTag.getStringOr("SlotId", "");
+         ListTag optionList = slotTag.getListOrEmpty("Options");
          List<Boolean> options = new ArrayList<>(optionList.size());
          for (int j = 0; j < optionList.size(); j++) {
-            options.add(optionList.getCompound(j).getBoolean("Render"));
+            options.add(optionList.getCompoundOrEmpty(j).getBooleanOr("Render", false));
          }
          if (!slotId.isBlank()) slotMap.put(slotId, List.copyOf(options));
       }

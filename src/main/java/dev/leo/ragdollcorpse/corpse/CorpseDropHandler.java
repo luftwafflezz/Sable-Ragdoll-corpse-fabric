@@ -24,7 +24,7 @@ public final class CorpseDropHandler {
       if (headId == null) return;
       RagdollEquipmentSnapshot snapshot = RagdollAPI.captureEquipment(player, RagdollEquipmentScope.OPTIONAL_MODS);
       CorpseDeathHandler.mergePendingEquipment(player.getUUID(), snapshot);
-      RagdollAPI.applyEquipmentSnapshot(player.serverLevel(), headId, snapshot);
+      RagdollAPI.applyEquipmentSnapshot(player.level(), headId, snapshot);
    }
 
    public static void onLivingDrops(LivingDropsEvent event) {
@@ -49,14 +49,14 @@ public final class CorpseDropHandler {
       }
 
       if (toStore.isEmpty() && !RagdollCorpseConfig.spawnEmptyInventoryCorpses()) {
-         CorpseRagdollSessions.discardWithoutEffects(player.serverLevel(), headId, List.copyOf(RagdollAssemblyHelper.linkedParts(headId)));
+         CorpseRagdollSessions.discardWithoutEffects(player.level(), headId, List.copyOf(RagdollAssemblyHelper.linkedParts(player.level(), headId)));
          event.getDrops().clear();
          event.getDrops().addAll(overflow);
          return;
       }
 
-      CorpseSavedData.get(player.serverLevel())
-         .store(headId, toStore, restoreTargets, player.getGameProfile().getName(), player.getUUID(), player.blockPosition(), snapshot);
+      CorpseSavedData.get(player.level())
+         .store(headId, toStore, restoreTargets, player.getGameProfile().name(), player.getUUID(), player.blockPosition(), snapshot);
 
       event.getDrops().clear();
       event.getDrops().addAll(overflow);

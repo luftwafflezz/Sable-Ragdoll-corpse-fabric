@@ -32,7 +32,7 @@ public final class CorpseDeathHandler {
          session = RagdollAPI.detachActive(player, PlayerlessDespawnRule.never());
       } else {
          session = RagdollAPI.spawnPlayerless(
-            player.serverLevel(),
+            player.level(),
             player.position(),
             player.getYRot(),
             player.getGameProfile(),
@@ -45,15 +45,15 @@ public final class CorpseDeathHandler {
          UUID headId = session.id();
          CorpseRagdollSessions.register(session);
          PENDING_CORPSE.put(player.getUUID(), headId);
-         RagdollAPI.setCorpse(player.serverLevel(), headId, true);
+         RagdollAPI.setCorpse(player.level(), headId, true);
          UUID torsoId = RagdollAPI.torsoSubLevelId(headId);
          if (torsoId != null) {
-            RagdollAPI.setGrabDisabled(player.serverLevel(), torsoId, true);
+            RagdollAPI.setGrabDisabled(player.level(), torsoId, true);
          }
          RagdollEquipmentSnapshot snapshot = RagdollAPI.captureEquipment(player, RagdollEquipmentScope.ALL);
          PENDING_EQUIPMENT.put(player.getUUID(), snapshot);
          PENDING_INVENTORY.put(player.getUUID(), captureInventorySlots(player.getInventory()));
-         RagdollAPI.applyEquipmentSnapshot(player.serverLevel(), headId, snapshot);
+         RagdollAPI.applyEquipmentSnapshot(player.level(), headId, snapshot);
       }
    }
 

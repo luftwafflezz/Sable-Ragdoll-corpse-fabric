@@ -7,12 +7,12 @@ import java.util.Optional;
 import net.minecraft.core.GlobalPos;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
-import net.minecraft.resources.ResourceLocation;
+import net.minecraft.resources.Identifier;
 import net.neoforged.neoforge.network.handling.IPayloadContext;
 
 public record CorpseTrackPacket(Optional<GlobalPos> target) implements CustomPacketPayload {
    public static final Type<CorpseTrackPacket> TYPE = new Type<>(
-      ResourceLocation.fromNamespaceAndPath(RagdollCorpse.MOD_ID, "corpse_track")
+      Identifier.fromNamespaceAndPath(RagdollCorpse.MOD_ID, "corpse_track")
    );
 
    public static final StreamCodec<ByteBuf, CorpseTrackPacket> STREAM_CODEC = StreamCodec.of(

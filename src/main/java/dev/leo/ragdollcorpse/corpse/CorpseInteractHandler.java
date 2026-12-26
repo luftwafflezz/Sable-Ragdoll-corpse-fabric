@@ -64,8 +64,6 @@ public final class CorpseInteractHandler {
          moveToPlayerInventorySlot(inv, stack, target.index());
       } else if (target.kind() == CorpseSavedData.RestoreKind.CURIOS && ModList.get().isLoaded("curios")) {
          CorpseCuriosCompat.moveToSlot(inv.player, stack, target.slotId(), target.index(), target.cosmetic());
-      } else if (target.kind() == CorpseSavedData.RestoreKind.ACCESSORIES && ModList.get().isLoaded("accessories")) {
-         CorpseAccessoriesCompat.moveToSlot(inv.player, stack, target.slotId(), target.index(), target.cosmetic());
       }
    }
 

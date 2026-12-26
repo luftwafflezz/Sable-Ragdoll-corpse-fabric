@@ -20,7 +20,7 @@ import net.neoforged.neoforge.event.server.ServerStoppedEvent;
 @Mod(RagdollCorpse.MOD_ID)
 public final class RagdollCorpseNeoForge {
    public RagdollCorpseNeoForge(IEventBus modBus, ModContainer container) {
-      container.registerConfig(ModConfig.Type.COMMON, RagdollCorpseConfig.SPEC);
+      container.registerConfig(ModConfig.Type.LOCAL, RagdollCorpseConfig.SPEC);
       modBus.addListener(CorpseNetworking::register);
       NeoForge.EVENT_BUS.addListener(EventPriority.HIGH, CorpseDeathHandler::onPlayerDeath);
       NeoForge.EVENT_BUS.addListener(EventPriority.HIGH, CorpseDropHandler::onLivingDropsHighCapture);
